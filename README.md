@@ -25,7 +25,7 @@ GitHub Actions runs the programs on a hosted Ubuntu machine. Your own Windows co
 | Goal | Workflow to select in Actions | Artifacts to download |
 | --- | --- | --- |
 | Check memory-error detection | [ASan smoke test](https://github.com/qiansiqi1/CS340-OS-program/actions/workflows/asan-smoke.yml) | `asan-smoke-…` and `asan-redzone-…` |
-| Measure runtime overhead | [ASan performance benchmark](https://github.com/qiansiqi1/CS340-OS-program/actions/workflows/asan-performance.yml) | `asan-perf-…` |
+| Measure runtime, memory and executable-size overhead | [ASan performance benchmark](https://github.com/qiansiqi1/CS340-OS-program/actions/workflows/asan-performance.yml) | `asan-perf-…` |
 
 Run both workflows to check both parts. A successful detection run does not execute the performance benchmark. One performance run already includes one warmup and nine measured trials per condition; you do not need to click the button nine times.
 
@@ -49,7 +49,7 @@ For example, the supplied `asan-perf-fb54e2b…-46114837908-1.zip` belongs to [r
 
 For detection, open each artifact's `summary.txt` first. Smoke includes `safe.log` and `overflow.log`; redzone includes `trials.tsv` and 84 individual files in `logs/`. A fully passing redzone protocol has 42 safe controls and 42 detected violations, not 84 violations. Each artifact's `environment.txt` records its own source and host.
 
-The performance ZIP has these seven files (confirmed against the supplied artifact):
+The historical supplied performance ZIP has these seven files. New runs also include the four resource files listed below:
 
 | File | What to use it for |
 | --- | --- |
@@ -63,7 +63,7 @@ The performance ZIP has these seven files (confirmed against the supplied artifa
 
 In `summary.csv`, `native` means no ASan; `asan_q0` and `asan_q64` use ASan with 0/64 MiB quarantine. `n` is the measured sample count. `mean_seconds` is average elapsed seconds; `sample_sd_seconds` describes variability. `ratio_to_native=2.2` means 2.2 times the native elapsed time, corresponding to `slowdown_pct=120`, not 220 percent additional time.
 
-Use Notepad for TXT/log files, Excel for CSV, and tab-separated import for TSV. Keep untouched originals and analyze copies. Shared hosted hardware can vary, so compare conditions within a batch and label different environments. This is a runtime microbenchmark; peak RSS and the original SPEC aggregate are not measured.
+Use Notepad for TXT/log files, Excel for CSV, and tab-separated import for TSV. Keep untouched originals and analyze copies. Shared hosted hardware can vary, so compare conditions within a batch and label different environments. The extended workflow also measures process memory and executable size. Historical artifacts contain timing only; the original SPEC aggregate remains unreplicated. See the new metrics below.
 
 ### Troubleshooting
 
@@ -79,7 +79,7 @@ Use an Ubuntu machine, VM, or WSL2 Ubuntu installation. From Windows without a L
 
 ```bash
 sudo apt-get update
-sudo apt-get install --yes git clang-18 libclang-rt-18-dev llvm-18 gcc-13 libasan8 python3
+sudo apt-get install --yes git clang-18 libclang-rt-18-dev llvm-18 gcc-13 libasan8 python3 binutils
 git clone https://github.com/qiansiqi1/CS340-OS-program.git
 cd CS340-OS-program
 bash scripts/run_smoke.sh
@@ -175,7 +175,7 @@ AI assistance was used to draft the initial documentation, demo, automation, and
 ## Week 3 performance results
 
 Run `python3 scripts/run_week3_perf.py` with Linux, GCC/libasan, Python
-3.9+, Git and ldd. The runner builds the Week 2 allocation benchmark
+3.9+, Git, ldd and binutils (`strip`). The runner builds the Week 2 allocation benchmark
 and writes timings, tool information, raw process logs and statistics
 to a unique `results/week3-<UTC timestamp>-<random suffix>/` directory.
 Use `--output-dir results/new-batch` to select a new directory explicitly.
@@ -193,3 +193,16 @@ now forwards to the Week 3 Python runner and produces the same CSV format.
 The saved historical evidence is unchanged. Fresh runs record working-tree
 status and current source hashes; do not label a dirty integration run as
 one of the preserved historical measurements.
+
+## Added memory and binary-size measurements
+
+Run the same **ASan performance benchmark** workflow after publishing this extension. Time and memory each have one warmup plus nine measured executions per condition; there are 60 program executions in total. q0 and q64 share one ASan executable. In addition to the original timing files, download:
+
+| New file under `benchmark/` | Meaning |
+| --- | --- |
+| `memory_raw.csv` | 27 memory samples in KiB |
+| `memory_summary.csv` | Memory mean, sample SD, additional KiB, native ratio and increase percent |
+| `memory_execution.log` | All 30 memory executions, including warmups and raw status fields |
+| `binary_size.csv` | Executable file bytes with debug data and after stripping, additional bytes, ratio, percent and hashes |
+
+The paper's Table 1 uses peak virtual memory **VmPeak**, Table 2 uses end-of-run stack mapping **VmStk**, and Section 4 also discusses binary-size increase. We record these and add **VmHWM**, peak resident physical memory (RSS). Modern ASan reserves large virtual address ranges: VmPeak is not physical RAM use. Executable sizes exclude dynamically linked libraries; libasan file size is recorded separately. See [exact protocol and limitations](docs/performance-actions.md#paper-metrics-and-the-extension). The extension needs a new Linux run; old timing results do not supply these missing values.

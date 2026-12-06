@@ -8,6 +8,7 @@ on:
       - .github/workflows/asan-performance.yml
       - scripts/run_week3_perf.py
       - perf_bench/perf_micro.c
+      - tests/test_perf_resources.py
 
 permissions:
   contents: read
@@ -30,7 +31,7 @@ jobs:
         run: |
           mkdir -p results/performance-ci
           sudo apt-get update 2>&1 | tee results/performance-ci/setup.log
-          sudo apt-get install --yes gcc-13 libasan8 python3 git libc-bin 2>&1 | tee -a results/performance-ci/setup.log
+          sudo apt-get install --yes gcc-13 libasan8 python3 git libc-bin binutils 2>&1 | tee -a results/performance-ci/setup.log
 
       - name: Record workflow provenance
         env:
@@ -46,14 +47,17 @@ jobs:
             uname -a
             "$CC" --version
             python3 --version
-            dpkg-query -W gcc-13 libasan8 libc6 python3
+            dpkg-query -W gcc-13 libasan8 libc6 python3 binutils
           } > results/performance-ci/workflow-environment.txt 2>&1
 
-      - name: Run three conditions with nine measured trials each
+      - name: Check resource accounting
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Run timing and memory passes with nine trials each
         run: |
           python3 scripts/run_week3_perf.py --output-dir results/performance-ci/benchmark 2>&1 | tee results/performance-ci/runner.log
 
-      - name: Publish timing summary
+      - name: Publish timing, memory, and binary-size summaries
         run: |
           python3 - <<'PY'
           import csv
@@ -61,7 +65,8 @@ jobs:
           from pathlib import Path
 
           folder = Path('results/performance-ci/benchmark')
-          for name in ('environment.txt', 'raw.csv', 'summary.csv', 'execution.log'):
+          for name in ('environment.txt', 'raw.csv', 'summary.csv', 'execution.log',
+                       'memory_raw.csv', 'memory_summary.csv', 'memory_execution.log', 'binary_size.csv'):
               if not (folder / name).is_file():
                   raise SystemExit(f'Missing benchmark evidence: {name}')
           with (folder / 'summary.csv').open() as stream:
@@ -75,7 +80,26 @@ jobs:
                   summary.write('| ' + ' | '.join(row[key] for key in (
                       'variant', 'n', 'mean_seconds', 'sample_sd_seconds',
                       'ratio_to_native', 'slowdown_pct')) + ' |\n')
-              summary.write('\nShared hosted hardware can vary between runs. These measurements do not reproduce the paper SPEC aggregate or establish a quarantine effect. Peak RSS is not measured.\n')
+              summary.write('\nShared hosted hardware can vary between runs. These measurements do not reproduce the paper SPEC aggregate or establish a quarantine effect. Memory is collected in a separate pass; binary sizes exclude shared libraries.\n')
+              for filename, title, keys, labels in (
+                  ('memory_summary.csv', 'Process memory (KiB)',
+                   ('variant', 'metric', 'n', 'mean_kib', 'sample_sd_kib',
+                    'delta_to_native_kib', 'ratio_to_native', 'increase_pct'),
+                   ('Condition', 'Metric', 'n', 'Mean KiB', 'Sample SD KiB',
+                    'Extra KiB', 'Ratio', 'Increase %')),
+                  ('binary_size.csv', 'Executable file size (bytes)',
+                   ('build', 'file_kind', 'file_bytes', 'delta_to_native_bytes',
+                    'ratio_to_native', 'increase_pct'),
+                   ('Build', 'File kind', 'Bytes', 'Extra bytes', 'Ratio', 'Increase %')),
+              ):
+                  summary.write('\n## ' + title + '\n\n')
+                  summary.write('| ' + ' | '.join(labels) + ' |\n')
+                  summary.write('| ' + ' | '.join(['---'] * len(labels)) + ' |\n')
+                  with (folder / filename).open() as stream:
+                      for row in csv.DictReader(stream):
+                          summary.write('| ' + ' | '.join(row[key] for key in keys) + ' |\n')
+              summary.write('\nvm_peak = peak virtual memory (paper Table 1 metric); peak_rss = peak physical resident memory; vm_stack = stack mapping at the end (Table 2 metric). Modern ASan reserves large virtual address ranges, so VmPeak is not physical RAM usage or a direct reproduction of the old SPEC memory numbers. The status reader itself is included.\n')
+              summary.write('\nBoth ASan quarantine settings share one executable. File sizes are shown with debug data and after stripping; dynamically linked libasan is recorded separately in environment.txt. File size is not disk I/O or a complete deployment footprint.\n')
               summary.write('\nDownload the asan-perf artifact below for CSVs, raw execution logs, build/environment information and this run URL. Retention: 30 days.\n')
           PY
 

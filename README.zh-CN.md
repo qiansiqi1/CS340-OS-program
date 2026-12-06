@@ -92,7 +92,7 @@
 
 CSV 可以用 Excel 打开；`.log`、`.txt` 可以用记事本打开；TSV 可用 Excel 导入并选择“制表符”分隔。保留一份原始文件，分析时用副本，避免 Excel 保存时改变原始数据格式。
 
-GitHub 的电脑可能每次不同，性能数据会波动。优先比较同一批次中的三种配置；不要把不同环境的数据混成一批，也不要把微基准结果当作论文 SPEC CPU2006 的精确复现。当前工作流测量时间，**没有测峰值内存**。
+GitHub 的电脑可能每次不同，性能数据会波动。优先比较同一批次中的三种配置；不要把不同环境的数据混成一批，也不要把微基准结果当作论文 SPEC CPU2006 的精确复现。旧版附件只测时间；新增版本还会测内存与可执行文件大小，见下面“新增：内存和文件大小怎么跑、怎么看”。新指标尚需运行后核验。
 
 ### 常见问题
 
@@ -110,7 +110,7 @@ GitHub 的电脑可能每次不同，性能数据会波动。优先比较同一�
 
 ```bash
 sudo apt-get update
-sudo apt-get install --yes git clang-18 libclang-rt-18-dev llvm-18 gcc-13 libasan8 python3
+sudo apt-get install --yes git clang-18 libclang-rt-18-dev llvm-18 gcc-13 libasan8 python3 binutils
 git clone https://github.com/qiansiqi1/CS340-OS-program.git
 cd CS340-OS-program
 ```
@@ -172,14 +172,14 @@ CC=gcc-13 python3 scripts/run_week3_perf.py --output-dir results/my-performance-
 
 第二周提供 `perf_bench/perf_micro.c` 分配微基准。第三周在相同负载上保存了两批真实性能记录、统计结果和 quarantine 补充实验，详见 [Claim 2](docs/claim2.md) 与[第三周分析](docs/week3-performance.md)。
 
-- 正式入口：Linux 下运行 `python3 scripts/run_week3_perf.py`，需要 GCC/libasan、Python 3.9+、Git 和 ldd。
+- 正式入口：Linux 下运行 `python3 scripts/run_week3_perf.py`，需要 GCC/libasan、Python 3.9+、Git、ldd 和 binutils（提供 strip）。
 - 已保存实验使用 GCC 14.2、Linux 容器，每条件预热一次、测量九次。它与 Clang 18 的检测实验是不同环境。
 - `scripts/run_perf.sh` 仅作为旧命令的兼容入口，转交到上述 Python 脚本；不再生成旧的五次测量 `raw.tsv`。
 - 新增独立工作流 **ASan performance benchmark**：在 Actions 中选择它，点击 **Run workflow → main** 即可用 GitHub Ubuntu 运行性能实验。完成后下载 `asan-perf-<SHA>-<运行ID>-<尝试次数>`，详见[运行和数据下载说明](docs/performance-actions.md)。检测工作流的绿色状态仍不能证明性能已执行。
 - 新测量默认写入唯一的 `results/week3-<UTC时间>-<随机标识>/`，也可以用 `--output-dir` 指定一个尚不存在的目录。不要覆盖已保存证据。
 
 ```bash
-sudo apt-get install --yes gcc python3
+sudo apt-get install --yes gcc python3 binutils
 python3 scripts/run_week3_perf.py
 ```
 
@@ -220,3 +220,32 @@ awk -F '\t' '
 按照[证据保存说明](evidence/README.md)保存原始文本日志，记录运行链接和源提交，再把核对后的结果填入[堆红区实验记录](docs/claim1.md)。
 
 用自己的 GitHub 账号提交。提交消息应包含本人真实学号、全名和改动说明。仓库只保存项目需要的代码、文档和选定的文本日志。
+
+## 新增：内存和文件大小怎么跑、怎么看
+
+**为什么补这两项？** 论文第 4 节除了运行时间，还测了内存和二进制文件大小。表 1 读取进程结束时 `/proc/self/status` 中的 `VmPeak`，即峰值虚拟内存；表 2 读取 `VmStk`，即结束时的栈映射大小。论文还报告了二进制大小增长。因此这里的“存储增量”按编译后的可执行文件变大多少来测，不是磁盘读写速度。
+
+**如何运行：** 新版代码上传 GitHub 后，仍然打开 **Actions → ASan performance benchmark → Run workflow → main**，只点击一次即可。新版除了原来的时间测量，还会单独执行内存测量：两部分各有三种配置，每种预热一次、正式测量九次，总共执行 60 次。运行成功后，Summary 会直接显示时间、内存和文件大小三张表；下载下面的 `asan-perf-…` 附件即可保留全部数据。无需在自己的 Windows 电脑安装 Linux。
+
+**新增的四个文件：**
+
+| 附件中的文件 | 通俗解释 |
+| --- | --- |
+| `benchmark/memory_raw.csv` | 每一次的内存原始值，共 27 行正式样本 |
+| `benchmark/memory_summary.csv` | 各配置的平均值、标准差，比原生多多少、多少倍、增加百分之几 |
+| `benchmark/memory_execution.log` | 内存测量的 30 次完整执行记录，含预热 |
+| `benchmark/binary_size.csv` | native 与 ASan 两个文件的大小、增加字节、倍数、百分比和哈希 |
+
+内存表的三种指标要分清：
+
+- `vm_peak`：整个运行期间虚拟地址空间的最高值，对应论文表 1 的指标。像“预留多少地址”，不等于实际用了多少内存条。
+- `peak_rss`：来自 `VmHWM`，整个运行期间实际驻留物理内存的最高值，更适合回答“这个程序最多占了多少物理内存”。
+- `vm_stack`：来自 `VmStk`，程序结束前的栈映射大小，对应论文表 2；不是栈使用量的历史最高值。
+
+单位为 KiB，除以 1024 得到 MiB。程序在分配和释放结束后自行读状态；VmPeak/VmHWM 会保留历史最高值，不会因为已经 free 就丢失。读状态和打印本身也有少量开销，已包含在这部分测量里。原来的时间试验不启用内存报告，两组样本分别保存。代码新增了报告功能，因此新运行也必须作为新批次，不替换旧数据。
+
+**文件大小表怎么看？** `with_debug` 是带调试信息的完整文件；`stripped` 是另外复制一份、去掉调试与符号信息后测得的文件，两种口径各自与相应的 native 比较。计时用的原文件不会被改动。两种 ASan 隔离区配置使用同一个文件，因此没有两个不同的 ASan 文件大小。动态链接的 libasan 不包含在可执行文件字节数里，其大小另记在 `environment.txt`；这个指标不等于整个安装包或磁盘读写量。
+
+例如原生用 100 MiB、ASan 用 250 MiB，就报告“多 150 MiB、为原生的 2.5 倍、增加 150%”。这是计算示例，不是实测数据。新版会自动按各指标自己的 native 基准计算，文件大小同理。
+
+**怎么和论文比较？** 现代 64 位 ASan 会预留巨大的影子虚拟地址范围，VmPeak 可能非常大，不能说成实际耗尽了这么多 RAM。论文报告的平均内存倍数 3.37、平均二进制大小倍数 2.5 来自它的 SPEC CPU2006 实验，不能直接当作本项目的目标值。本项目仍是分配微基准的部分复现。新指标目前已接入代码，尚未形成核验后的真实结果；以前的 ZIP 没有这些指标，需要重新运行新版工作流。

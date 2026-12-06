@@ -10,7 +10,7 @@ Updated 2026-11-28 after inspection of detection artifacts for `40e5f0f` and per
 | Section 3.5 heap redzones | Seven allocation sizes, four modes, three repeats; all raw logs checked | 42/42 sampled immediate single-byte boundary writes detected, 42/42 controls passed; focused support |
 | Section 4 / Figure 2 overhead | Two historical batches plus one inspected hosted batch; nine trials per condition, raw CSVs and mean/sample SD | Hosted batch: 2.222x (0 MiB), 2.268x (64 MiB); historical zero-quarantine batches about 2.3x on one allocation workload; not the original SPEC suite, historical host or compiler |
 | Section 4.3 motivated quarantine extension | 0/64 MiB comparison in each batch | Runtime effect inconclusive: direction reverses; affinity and batch time changed together |
-| Table 1 memory overhead | Not measured | No memory-overhead conclusion |
+| Table 1 memory / Table 2 stack / binary-size overhead | Extension implemented: VmPeak, VmHWM, VmStk and ELF sizes; new Linux run pending | Historical timing evidence supplies none of these metrics; no new measured conclusion yet |
 
 This is a focused partial reproduction using a modern installed implementation and a related microbenchmark extension. It does not recreate the complete 2012 evaluation or reimplement ASan. No GCC/LLVM source modifications are claimed. A numerical completion percentage would obscure these scope differences.
 
@@ -35,3 +35,7 @@ Use a separate protocol for reads/writes, wider or unaligned accesses and select
 A quarantine/use-after-free experiment must record address reuse and detection outcomes: disabling quarantine does not guarantee immediate reuse or deterministic missed detection. Do not infer coverage from runtime alone.
 
 A fresh performance batch is now validated and archived. Next add peak RSS to strengthen the extension. Broaden detection if time permits. Additional passing smoke runs add less evidence than a missing metric or a controlled comparison.
+
+## Resource extension prepared (2026-12-06)
+
+The performance runner now implements a separate nine-trial memory pass and executable-size comparisons; the workflow publishes all three result tables. See [protocol](performance-actions.md#paper-metrics-and-the-extension). Correction to the earlier RSS-only proposal: the original paper Table 1 specifically reads **VmPeak**, not RSS; Table 2 uses **VmStk**. We preserve those metrics and add VmHWM for physical residency. A verified new Linux/Actions batch is still required before filling results or changing a paper-claim verdict. Earlier artifacts and numerical results are unchanged.
